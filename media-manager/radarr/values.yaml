@@ -203,6 +203,8 @@ networkPolicy:
     - bazarr  # subtitle manager reads the library and queues searches
     - prowlarr  # indexer manager syncs indexer definitions in
     - recyclarr  # quality profile sync
+    - jellyfin  # Jellyfin Enhanced calendar, downloads and tags
+    - unpackerr  # extracts what this app is waiting for
   egressTo:
     - qbittorrent
     - transmission
@@ -274,3 +276,10 @@ vpa:
     - memory
   minAllowed: {}
   maxAllowed: {}
+
+# Lets Kubarr's worker read this app's API key (pod exec in this namespace
+# only) to set up Jellyfin Enhanced without rotating the key.
+kubarrConfigAccess:
+  enabled: true
+  serviceAccount: kubarr
+  namespace: kubarr-worker
