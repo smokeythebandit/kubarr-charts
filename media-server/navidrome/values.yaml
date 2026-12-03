@@ -13,7 +13,7 @@ navidrome:
   image:
     repository: deluan/navidrome
     pullPolicy: IfNotPresent
-    tag: "0.64.2"
+    tag: "0.65.0"
 
   # Service configuration
   service:
