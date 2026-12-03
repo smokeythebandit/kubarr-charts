@@ -13,7 +13,7 @@ lms:
   image:
     repository: epoupon/lms
     pullPolicy: IfNotPresent
-    tag: "3.82.0"
+    tag: "3.83.0"
 
   # Service configuration
   service:
