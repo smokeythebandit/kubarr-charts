@@ -42,6 +42,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # Keyless cosign signing: the signature binds each pushed chart to this
+      # workflow on main through GitHub's OIDC identity, recorded in Rekor.
+      id-token: write
 
     steps:
       - name: Compute OCI repo
@@ -59,16 +62,38 @@ jobs:
         with:
           version: v4.3.0
 
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
       - name: Log in to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ${{ env.REGISTRY }} --username ${{ github.actor }} --password-stdin
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          echo "$GHCR_TOKEN" | helm registry login "$REGISTRY" --username "$ACTOR" --password-stdin
+          echo "$GHCR_TOKEN" | cosign login "$REGISTRY" --username "$ACTOR" --password-stdin
 
       - name: Push validated charts
+        env:
+          OCI_REPO: ${{ steps.vars.outputs.oci_repo }}
         run: |
           set -euo pipefail
 
-          OCI_REPO="${{ steps.vars.outputs.oci_repo }}"
           echo "## Helm Charts Published" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
+
+          # Sign by digest, never by tag: the digest helm reports is the
+          # artifact just pushed, a tag could be moved in between.
+          sign_pushed() {
+            digest=$(awk '/^Digest:/ {print $2; exit}' <<< "$2")
+            if [ -z "$digest" ]; then
+              echo "::error::helm push printed no digest for $1"
+              exit 1
+            fi
+            cosign sign --yes "$1@$digest"
+          }
 
           shopt -s failglob
           for pkg in "$RUNNER_TEMP/helm-packages/"*.tgz; do
@@ -96,9 +121,11 @@ jobs:
             fi
 
             echo "Pushing $chart_name..."
-            helm push "$pkg" "$OCI_REPO"
+            pushed=$(helm push "$pkg" "$OCI_REPO" 2>&1) || { echo "$pushed"; exit 1; }
+            echo "$pushed"
+            sign_pushed "${OCI_REPO#oci://}/$chart_name" "$pushed"
 
-            echo "- \`${chart_name}:${version}\` → \`${OCI_REPO}/${chart_name}\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "- \`${chart_name}:${version}\` → \`${OCI_REPO}/${chart_name}\` (signed)" >> "$GITHUB_STEP_SUMMARY"
 
           done
 
@@ -109,7 +136,9 @@ jobs:
         env:
           MIRROR_USERNAME: ${{ secrets.KUBARR_CHARTS_REGISTRY_USERNAME }}
           MIRROR_PASSWORD: ${{ secrets.KUBARR_CHARTS_REGISTRY_PASSWORD }}
-        run: echo "$MIRROR_PASSWORD" | helm registry login "$MIRROR_REGISTRY" --username "$MIRROR_USERNAME" --password-stdin
+        run: |
+          echo "$MIRROR_PASSWORD" | helm registry login "$MIRROR_REGISTRY" --username "$MIRROR_USERNAME" --password-stdin
+          echo "$MIRROR_PASSWORD" | cosign login "$MIRROR_REGISTRY" --username "$MIRROR_USERNAME" --password-stdin
 
       - name: Push validated charts to charts.kubarr.com
         run: |
@@ -117,6 +146,17 @@ jobs:
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "## Mirrored to charts.kubarr.com" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
+
+          # Signed separately from GHCR: the mirror gets its own signature,
+          # so `cosign verify` works against whichever registry Kubarr pulls.
+          sign_pushed() {
+            digest=$(awk '/^Digest:/ {print $2; exit}' <<< "$2")
+            if [ -z "$digest" ]; then
+              echo "::error::helm push printed no digest for $1"
+              exit 1
+            fi
+            cosign sign --yes "$1@$digest"
+          }
 
           shopt -s failglob
           for pkg in "$RUNNER_TEMP/helm-packages/"*.tgz; do
@@ -128,12 +168,14 @@ jobs:
               continue
             fi
             echo "Mirroring $chart_name:$version..."
-            helm push "$pkg" "$MIRROR_REPO"
+            pushed=$(helm push "$pkg" "$MIRROR_REPO" 2>&1) || { echo "$pushed"; exit 1; }
+            echo "$pushed"
+            sign_pushed "${MIRROR_REPO#oci://}/$chart_name" "$pushed"
             echo "- \`${chart_name}:${version}\`" >> "$GITHUB_STEP_SUMMARY"
           done
 
       - name: Logout
         if: always()
         run: |
-          helm registry logout ${{ env.REGISTRY }} || true
+          helm registry logout "$REGISTRY" || true
           helm registry logout "$MIRROR_REGISTRY" || true

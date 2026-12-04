@@ -1,0 +1,12 @@
+# Vulnerabilities the image scan (security.yml) must not block on.
+#
+# Only for a CRITICAL CVE with a published fix that the chart cannot take yet,
+# e.g. upstream has not released an image carrying it. Every entry needs a
+# reason and an expiry, so it comes back once a fixed image should exist.
+#
+# vulnerabilities:
+#   - id: CVE-2026-12345
+#     paths: []            # optional: limit to a package path
+#     statement: "linuxserver/radarr has no image with the fixed libfoo yet"
+#     expired_at: 2027-01-31
+vulnerabilities: []
