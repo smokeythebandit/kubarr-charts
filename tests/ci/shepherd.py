@@ -30,7 +30,7 @@ Action = Literal["ignore", "bump", "fix", "merge", "hold-major", "hold-platform"
 DEPENDABOT = "dependabot[bot]"
 BRANCH_PREFIX = "dependabot/helm/"
 REQUIRED_CHECKS = ("helm", "install")
-# security.yml's gates. A failure here is a CVE in an upstream image or a new
+# The security gates in ci.yml. A failure here is a CVE in an upstream image or a new
 # privilege grant -- nothing a chart edit by Claude should paper over -- so it
 # goes to the owner instead of the fix loop.
 SECURITY_CHECKS = ("image-scan", "manifest-scan", "workflow-audit")

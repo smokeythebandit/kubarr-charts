@@ -1,4 +1,4 @@
-"""security_gate decides which Trivy findings block a PR (see security.yml)."""
+"""security_gate decides which Trivy findings block a PR (see the security jobs in ci.yml)."""
 
 import importlib.util
 import json

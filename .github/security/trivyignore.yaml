@@ -1,4 +1,4 @@
-# Vulnerabilities the image scan (security.yml) must not block on.
+# Vulnerabilities the image scan (Validate, ci.yml) must not block on.
 #
 # Only for a CRITICAL CVE with a published fix that the chart cannot take yet,
 # e.g. upstream has not released an image carrying it. Every entry needs a

@@ -29,7 +29,7 @@ from test_registry_consistency import images_of  # noqa: E402
 import yaml  # noqa: E402
 
 SCANNER_PATHS = (
-    ".github/workflows/security.yml",
+    ".github/workflows/ci.yml",
     ".github/security/",
     "tests/ci/security_",
 )

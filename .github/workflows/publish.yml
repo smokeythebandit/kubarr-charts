@@ -16,6 +16,8 @@ jobs:
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
+      # The security jobs upload their SARIF to code scanning.
+      security-events: write
 
   # Linting proves a chart renders; this proves it installs, reaches ready and
   # upgrades from what is already published. Four charts were published broken
