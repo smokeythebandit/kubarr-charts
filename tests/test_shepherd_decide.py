@@ -18,7 +18,8 @@ def load_shepherd():
 
 
 S = load_shepherd()
-GREEN = {"helm": "success", "install": "success"}
+GREEN = {"helm": "success", "install": "success",
+         "image-scan": "success", "manifest-scan": "success", "workflow-audit": "success"}
 
 
 def pr(**kw):
@@ -72,6 +73,29 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(S.decide(pr(checks={"helm": "success", "install": "in_progress"}), facts()), "wait")
         self.assertEqual(S.decide(pr(checks={"helm": "success"}), facts()), "wait")
         self.assertEqual(S.decide(pr(checks={}), facts()), "wait")
+
+    def test_decide_waits_for_security_checks(self):
+        for name in S.SECURITY_CHECKS:
+            checks = dict(GREEN)
+            del checks[name]
+            self.assertEqual(S.decide(pr(checks=checks), facts()), "wait", name)
+            checks[name] = "in_progress"
+            self.assertEqual(S.decide(pr(checks=checks), facts()), "wait", name)
+
+    def test_decide_failed_security_check_goes_to_a_human_not_the_fix_loop(self):
+        for name in S.SECURITY_CHECKS:
+            checks = dict(GREEN, **{name: "failure"})
+            self.assertEqual(S.decide(pr(checks=checks), facts()), "needs-human", name)
+
+    def test_decide_failed_build_still_tries_a_fix_before_security(self):
+        checks = dict(GREEN, helm="failure", **{"manifest-scan": "failure"})
+        self.assertEqual(S.decide(pr(checks=checks), facts()), "fix")
+
+    def test_decide_never_waits_on_or_blocks_for_the_image_scan(self):
+        checks = dict(GREEN)
+        del checks["image-scan"]
+        self.assertEqual(S.decide(pr(checks=checks), facts()), "merge")
+        self.assertEqual(S.decide(pr(checks=dict(GREEN, **{"image-scan": "failure"})), facts()), "merge")
 
     def test_decide_merges_green_minor(self):
         self.assertEqual(S.decide(pr(), facts()), "merge")
@@ -196,7 +220,7 @@ class RunnerTests(unittest.TestCase):
             if args[0] == "api":
                 return "".join(
                     json.dumps(dict(id=1, app="github-actions", name=n, status="completed", conclusion="success", url=None)) + "\n"
-                    for n in ("helm", "install"))
+                    for n in S.TRACKED_CHECKS)
             raise AssertionError(f"unexpected gh call {args}")
 
         tmp = tempfile.TemporaryDirectory()
@@ -251,7 +275,7 @@ class MutatingRunnerTests(unittest.TestCase):
             return "".join(
                 self.json.dumps(dict(id=1, app="github-actions", name=n, status="completed", conclusion=self.check_state,
                                      url="https://x/actions/runs/99/job/1")) + "\n"
-                for n in ("helm", "install"))
+                for n in S.TRACKED_CHECKS)
         if args[:2] == ("run", "view"):
             return "LOGTEXT"
         return ""

@@ -1,12 +1,44 @@
 name: Validate
 
+# helm: lint, package, regression tests, registry consistency.
+#
+# Security checks on every PR (Dependabot bumps included) and, through Publish,
+# every push to main:
+#
+#   image-scan     Trivy over every image the changed charts deploy. Report
+#                  only, never blocks: the images are upstream's, and holding
+#                  back the bump that carries a fix is worse than the CVE.
+#   manifest-scan  Trivy over the rendered charts. Blocks a privilege,
+#                  host-access or RBAC-escalation finding that is not in
+#                  .github/security/misconfig-baseline.json.
+#   workflow-audit zizmor over .github/workflows. Blocks high-severity,
+#                  high-confidence findings (template injection, over-broad
+#                  tokens, ...).
+#
+# The gating rules live in tests/ci/security_gate.py. Everything below the
+# gate goes to the Security tab. A weekly run scans every chart, so a CVE
+# published after a chart merged still shows up.
+#
+# Trivy is installed from its release tarball against a pinned checksum, not
+# through aquasecurity/trivy-action: that action's tags were rewritten to
+# ship a credential stealer in March 2026.
+
 on:
   workflow_call:
   pull_request:
     branches: [main]
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+env:
+  TRIVY_VERSION: 0.76.2
+  TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+  ZIZMOR_VERSION: 1.33.1
+  ZIZMOR_SHA256: 49eb92a95347e7da58c3123e4d5b297dbb6fe8ecc328e9db68df14c08e25e151
 
 jobs:
   helm:
@@ -90,3 +122,215 @@ jobs:
           path: ${{ runner.temp }}/helm-packages/*.tgz
           if-no-files-found: error
           retention-days: 7
+
+  targets:
+    runs-on: ubuntu-latest
+    outputs:
+      charts: ${{ steps.select.outputs.charts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        env:
+          # PR: its base. Push to main (via Publish): the previous head, so a
+          # merge scans what it changed. Schedule/dispatch: everything.
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet PyYAML==6.0.3
+          PY="$RUNNER_TEMP/venv/bin/python"
+          # A new branch pushes with an all-zero "before".
+          if [ -n "$BASE_SHA" ] && [ "$BASE_SHA" != 0000000000000000000000000000000000000000 ]; then
+            charts=$("$PY" tests/ci/security_targets.py charts --changed-since "$BASE_SHA")
+          else
+            charts=$("$PY" tests/ci/security_targets.py charts)
+          fi
+          echo "Charts to scan:"; echo "${charts:-(none)}"
+          echo "charts=$(echo $charts)" >> "$GITHUB_OUTPUT"
+
+  image-scan:
+    needs: targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Report only: a registry outage or rate limit must not hold back a PR
+    # or a publish either.
+    continue-on-error: true
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
+        with:
+          version: v4.3.0
+      - name: Install Trivy
+        run: |
+          set -euo pipefail
+          tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$tarball" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/$tarball"
+          echo "$TRIVY_SHA256  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP/bin" trivy
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Trivy database cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/trivy-cache
+          key: trivy-db-${{ github.run_id }}
+          restore-keys: trivy-db-
+      - name: Scan images
+        env:
+          CHARTS: ${{ needs.targets.outputs.charts }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/reports"
+          if [ -z "$CHARTS" ]; then
+            echo "No chart changed; nothing to scan." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet PyYAML==6.0.3
+          PY="$RUNNER_TEMP/venv/bin/python"
+          helm repo add jetstack https://charts.jetstack.io >/dev/null
+          helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
+          for chart in $CHARTS; do
+            if grep -q '^dependencies:' "$chart/Chart.yaml"; then helm dependency build "$chart" >/dev/null; fi
+          done
+          # shellcheck disable=SC2086
+          "$PY" tests/ci/security_targets.py images $CHARTS > "$RUNNER_TEMP/images.txt"
+          echo "Images:"; cat "$RUNNER_TEMP/images.txt"
+          trivy image --download-db-only --cache-dir "$RUNNER_TEMP/trivy-cache" --quiet
+          # A registry hiccup (Docker Hub rate limits most of all) is retried;
+          # an image that still cannot be scanned is a warning, not a failure.
+          scan() {
+            name=$(printf '%s' "$1" | tr '/:@' '___')
+            for attempt in 1 2 3; do
+              # Memory cache: the four parallel scans would otherwise contend
+              # for the on-disk artifact cache's lock and time out. Only the
+              # vulnerability DB, read-only here, is shared on disk.
+              if trivy image --quiet --skip-db-update --cache-dir "$RUNNER_TEMP/trivy-cache" \
+                  --cache-backend memory \
+                  --image-src remote --scanners vuln,secret --timeout 15m \
+                  --ignorefile .github/security/trivyignore.yaml \
+                  --format json --output "$RUNNER_TEMP/reports/$name.json" "$1"; then
+                # HIGH and up only: all severities overflow code scanning's
+                # 25000-results-per-run limit.
+                trivy convert --format sarif --severity HIGH,CRITICAL \
+                  --output "$RUNNER_TEMP/reports/$name.sarif" \
+                  "$RUNNER_TEMP/reports/$name.json"
+                return
+              fi
+              echo "scan of $1 failed (attempt $attempt)" >&2
+              sleep $((attempt * 30))
+            done
+            echo "::warning::could not scan $1"
+          }
+          export -f scan
+          xargs -P 4 -I{} bash -c 'scan "$1"' _ {} < "$RUNNER_TEMP/images.txt"
+      - name: Gate
+        run: |
+          set -euo pipefail
+          if ! ls "$RUNNER_TEMP"/reports/*.json >/dev/null 2>&1; then exit 0; fi
+          mkdir -p sarif
+          python3 tests/ci/security_gate.py images "$RUNNER_TEMP/reports" --sarif sarif/images.sarif
+      - name: Upload to code scanning
+        if: ${{ !cancelled() && hashFiles('sarif/images.sarif') != '' }}
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: sarif/images.sarif
+          category: trivy-images
+
+  manifest-scan:
+    needs: targets
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
+        with:
+          version: v4.3.0
+      - name: Install Trivy
+        run: |
+          set -euo pipefail
+          tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$tarball" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/$tarball"
+          echo "$TRIVY_SHA256  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP/bin" trivy
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Scan rendered charts
+        env:
+          CHARTS: ${{ needs.targets.outputs.charts }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CHARTS" ]; then
+            echo "No chart changed; nothing to scan." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet PyYAML==6.0.3
+          PY="$RUNNER_TEMP/venv/bin/python"
+          helm repo add jetstack https://charts.jetstack.io >/dev/null
+          helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
+          for chart in $CHARTS; do
+            if grep -q '^dependencies:' "$chart/Chart.yaml"; then helm dependency build "$chart" >/dev/null; fi
+          done
+          # shellcheck disable=SC2086
+          "$PY" tests/ci/security_targets.py render "$RUNNER_TEMP/rendered" $CHARTS
+          trivy config --quiet --format json --output "$RUNNER_TEMP/misconfig.json" "$RUNNER_TEMP/rendered"
+          mkdir -p sarif
+          trivy convert --format sarif --output sarif/misconfig.sarif "$RUNNER_TEMP/misconfig.json"
+          "$PY" tests/ci/security_gate.py misconfig "$RUNNER_TEMP/misconfig.json" \
+            .github/security/misconfig-baseline.json
+      - name: Upload to code scanning
+        if: ${{ !cancelled() && hashFiles('sarif/misconfig.sarif') != '' }}
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: sarif/misconfig.sarif
+          category: trivy-manifests
+
+  workflow-audit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install zizmor
+        run: |
+          set -euo pipefail
+          # Hash-pinned to the manylinux x86_64 wheel the runner installs.
+          echo "zizmor==${ZIZMOR_VERSION} --hash=sha256:${ZIZMOR_SHA256}" > "$RUNNER_TEMP/zizmor.txt"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --only-binary :all: --require-hashes -r "$RUNNER_TEMP/zizmor.txt"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Audit workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p sarif
+          zizmor --format sarif .github/workflows > sarif/zizmor.sarif || true
+          zizmor --min-severity high --min-confidence high .github/workflows
+      - name: Upload to code scanning
+        if: ${{ !cancelled() && hashFiles('sarif/zizmor.sarif') != '' }}
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: sarif/zizmor.sarif
+          category: zizmor

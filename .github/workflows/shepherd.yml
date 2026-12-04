@@ -54,6 +54,12 @@ jobs:
         with:
           app-id: ${{ secrets.SHEPHERD_APP_ID }}
           private-key: ${{ secrets.SHEPHERD_APP_PRIVATE_KEY }}
+          # Only what shepherd.py does: commit bumps, merge, label, comment
+          # and request review on PRs, read check runs and failed-job logs.
+          permission-contents: write
+          permission-pull-requests: write
+          permission-checks: read
+          permission-actions: read
 
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
         with:
@@ -228,6 +234,9 @@ jobs:
         with:
           app-id: ${{ secrets.SHEPHERD_APP_ID }}
           private-key: ${{ secrets.SHEPHERD_APP_PRIVATE_KEY }}
+          # commit-fix commits the vetted change, labels and comments.
+          permission-contents: write
+          permission-pull-requests: write
 
       - name: Python environment
         run: |
