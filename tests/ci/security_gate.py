@@ -1,11 +1,12 @@
 """Decide whether Trivy's findings block a change.
 
     security_gate.py images REPORT_DIR [--sarif OUT]
-        Fail on a CRITICAL vulnerability that has a fixed version, or a
-        CRITICAL secret, in any image report (`trivy image --format json`).
-        Everything else is listed in the job summary and the SARIF, not gated:
-        upstream images routinely carry unfixed CVEs no chart bump can remove,
-        and gating on them would hold every Dependabot bump back.
+        Report only, never fails. Lists CRITICAL vulnerabilities that have a
+        fixed version and CRITICAL secrets first, then counts the rest. The
+        images are upstream's (tdarr, frigate, the linuxserver ones...) and
+        routinely ship old OS packages no chart change can fix: blocking on
+        them would stop the very bumps that bring the fixes, and a stalled
+        update is the bigger risk.
     security_gate.py misconfig REPORT BASELINE [--update]
         Fail on a privilege, host-access or RBAC-escalation finding in the
         rendered charts (`trivy config --format json`) that BASELINE does not
@@ -108,8 +109,8 @@ def image_findings(report):
 def gate_images(report_dir, sarif=None):
     reports = sorted(Path(report_dir).glob("*.json"))
     if not reports:
-        print("no image reports to check", file=sys.stderr)
-        return 1
+        print("::warning::no image reports: nothing was scanned")
+        return 0
     blocking, other = [], []
     for path in reports:
         found = image_findings(json.loads(path.read_text()))
@@ -123,20 +124,23 @@ def gate_images(report_dir, sarif=None):
         counts[severity] = counts.get(severity, 0) + 1
     lines = [f"## Image scan: {len(reports)} images", ""]
     if blocking:
-        lines += ["**Blocking** (CRITICAL with a fix available, or a CRITICAL secret):", "",
-                  "| Image | Finding | Detail |", "|---|---|---|"]
-        lines += [f"| `{i}` | {f} | {d} |" for i, f, _, d in blocking]
-        lines += ["", "Bump to an image tag that carries the fix. If none exists yet, add the "
-                  "ID to `.github/security/trivyignore.yaml` with a reason and an `expired_at`."]
+        per_image = {}
+        for image, finding, _, _ in blocking:
+            per_image.setdefault(image, set()).add(finding)
+        lines += ["**Notable** (CRITICAL with a fix upstream, or a CRITICAL secret). "
+                  "Not gated: the fix arrives with the image bump.", "",
+                  "| Image | Findings |", "|---|---|"]
+        lines += [f"| `{i}` | {', '.join(sorted(ids))} |"
+                  for i, ids in sorted(per_image.items(), key=lambda x: -len(x[1]))]
     else:
-        lines.append("No blocking findings.")
+        lines.append("No fixable CRITICAL vulnerabilities or secrets.")
     if counts:
         lines += ["", "Not gated: " + ", ".join(f"{n} {s}" for s, n in sorted(counts.items())),
                   "(see the Security tab)."]
     summary(lines)
     for image, finding, _, detail in blocking:
-        print(f"::error::{image}: {finding} {detail}")
-    return 1 if blocking else 0
+        print(f"{image}: {finding} {detail}")
+    return 0
 
 
 def misconfig_findings(report):

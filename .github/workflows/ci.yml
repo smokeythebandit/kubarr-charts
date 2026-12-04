@@ -2,12 +2,12 @@ name: Validate
 
 # helm: lint, package, regression tests, registry consistency.
 #
-# Security gates on every PR (Dependabot bumps included) and, through Publish,
-# every push to main -- a merged bump reaches the cluster through Shepherd and
-# Kubarr's auto-update without anyone looking:
+# Security checks on every PR (Dependabot bumps included) and, through Publish,
+# every push to main:
 #
-#   image-scan     Trivy over every image the changed charts deploy. Blocks a
-#                  CRITICAL CVE that has a fixed version, or a CRITICAL secret.
+#   image-scan     Trivy over every image the changed charts deploy. Report
+#                  only, never blocks: the images are upstream's, and holding
+#                  back the bump that carries a fix is worse than the CVE.
 #   manifest-scan  Trivy over the rendered charts. Blocks a privilege,
 #                  host-access or RBAC-escalation finding that is not in
 #                  .github/security/misconfig-baseline.json.
@@ -155,6 +155,9 @@ jobs:
     needs: targets
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Report only: a registry outage or rate limit must not hold back a PR
+    # or a publish either.
+    continue-on-error: true
     permissions:
       contents: read
       security-events: write
@@ -204,8 +207,7 @@ jobs:
           echo "Images:"; cat "$RUNNER_TEMP/images.txt"
           trivy image --download-db-only --cache-dir "$RUNNER_TEMP/trivy-cache" --quiet
           # A registry hiccup (Docker Hub rate limits most of all) is retried;
-          # an image that still cannot be scanned fails the job loudly rather
-          # than passing it unscanned.
+          # an image that still cannot be scanned is a warning, not a failure.
           scan() {
             name=$(printf '%s' "$1" | tr '/:@' '___')
             for attempt in 1 2 3; do
@@ -217,15 +219,17 @@ jobs:
                   --image-src remote --scanners vuln,secret --timeout 15m \
                   --ignorefile .github/security/trivyignore.yaml \
                   --format json --output "$RUNNER_TEMP/reports/$name.json" "$1"; then
-                trivy convert --format sarif --output "$RUNNER_TEMP/reports/$name.sarif" \
+                # HIGH and up only: all severities overflow code scanning's
+                # 25000-results-per-run limit.
+                trivy convert --format sarif --severity HIGH,CRITICAL \
+                  --output "$RUNNER_TEMP/reports/$name.sarif" \
                   "$RUNNER_TEMP/reports/$name.json"
                 return
               fi
               echo "scan of $1 failed (attempt $attempt)" >&2
               sleep $((attempt * 30))
             done
-            echo "::error::could not scan $1"
-            return 1
+            echo "::warning::could not scan $1"
           }
           export -f scan
           xargs -P 4 -I{} bash -c 'scan "$1"' _ {} < "$RUNNER_TEMP/images.txt"

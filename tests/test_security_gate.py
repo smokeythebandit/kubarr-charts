@@ -58,7 +58,7 @@ class ImageGateTests(unittest.TestCase):
         self.assertEqual([b[1] for b in blocking], ["aws-access-key-id"])
         self.assertEqual([o[1] for o in other], ["jwt-token"])
 
-    def test_gate_exit_code_and_merged_sarif(self):
+    def test_report_only_and_merged_sarif(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             (tmp / "a.json").write_text(json.dumps(image_report(vuln("CVE-2", "CRITICAL"))))
@@ -75,12 +75,14 @@ class ImageGateTests(unittest.TestCase):
             self.assertEqual([r["ruleId"] for r in run["results"]], ["R-a", "R-b"])
             self.assertFalse(any("ruleIndex" in r for r in run["results"]))
 
+            # A fixable CRITICAL is reported, never blocking: the bump that
+            # fixes it must not be held back.
             (tmp / "b.json").write_text(json.dumps(image_report(vuln("CVE-1", "CRITICAL", fixed="2"))))
-            self.assertEqual(G.gate_images(tmp), 1)
+            self.assertEqual(G.gate_images(tmp), 0)
 
-    def test_no_reports_is_an_error_not_a_pass(self):
+    def test_no_reports_warns_but_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(G.gate_images(tmp), 1)
+            self.assertEqual(G.gate_images(tmp), 0)
 
 
 class MisconfigGateTests(unittest.TestCase):

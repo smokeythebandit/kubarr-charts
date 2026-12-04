@@ -88,8 +88,14 @@ class DecideTests(unittest.TestCase):
             self.assertEqual(S.decide(pr(checks=checks), facts()), "needs-human", name)
 
     def test_decide_failed_build_still_tries_a_fix_before_security(self):
-        checks = dict(GREEN, helm="failure", **{"image-scan": "failure"})
+        checks = dict(GREEN, helm="failure", **{"manifest-scan": "failure"})
         self.assertEqual(S.decide(pr(checks=checks), facts()), "fix")
+
+    def test_decide_never_waits_on_or_blocks_for_the_image_scan(self):
+        checks = dict(GREEN)
+        del checks["image-scan"]
+        self.assertEqual(S.decide(pr(checks=checks), facts()), "merge")
+        self.assertEqual(S.decide(pr(checks=dict(GREEN, **{"image-scan": "failure"})), facts()), "merge")
 
     def test_decide_merges_green_minor(self):
         self.assertEqual(S.decide(pr(), facts()), "merge")

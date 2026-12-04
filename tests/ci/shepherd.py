@@ -30,10 +30,10 @@ Action = Literal["ignore", "bump", "fix", "merge", "hold-major", "hold-platform"
 DEPENDABOT = "dependabot[bot]"
 BRANCH_PREFIX = "dependabot/helm/"
 REQUIRED_CHECKS = ("helm", "install")
-# The security gates in ci.yml. A failure here is a CVE in an upstream image or a new
-# privilege grant -- nothing a chart edit by Claude should paper over -- so it
-# goes to the owner instead of the fix loop.
-SECURITY_CHECKS = ("image-scan", "manifest-scan", "workflow-audit")
+# The blocking security gates in ci.yml (image-scan only reports). A failure
+# here is a new privilege grant or a workflow hole -- nothing a chart edit by
+# Claude should paper over -- so it goes to the owner instead of the fix loop.
+SECURITY_CHECKS = ("manifest-scan", "workflow-audit")
 TRACKED_CHECKS = REQUIRED_CHECKS + SECURITY_CHECKS
 PLATFORM_CATEGORIES = {"system", "monitoring"}
 MAX_FIX_ATTEMPTS = 3
