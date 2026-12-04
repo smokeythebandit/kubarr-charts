@@ -2,8 +2,8 @@ apiVersion: v2
 name: navidrome
 description: Music streaming server and Subsonic-compatible API for your own library
 type: application
-version: 0.64.2+3
-appVersion: "0.64.2"
+version: 0.65.0
+appVersion: "0.65.0"
 # Kubarr annotations - used by the catalog service (services/catalog.rs) for app discovery.
 # display-name: human-readable name for the dashboard UI
 # icon: emoji or identifier for the app catalog and sidebar

@@ -14,7 +14,7 @@ unpackerr:
   image:
     repository: ghcr.io/unpackerr/unpackerr
     pullPolicy: IfNotPresent
-    tag: "v1.0.1"
+    tag: "v1.1.0"
 
   # Download folders live on NFS, where file events from a client on another
   # node never arrive, so every watched folder is polled on this interval.
