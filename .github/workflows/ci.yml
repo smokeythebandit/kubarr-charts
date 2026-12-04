@@ -209,7 +209,11 @@ jobs:
           scan() {
             name=$(printf '%s' "$1" | tr '/:@' '___')
             for attempt in 1 2 3; do
+              # Memory cache: the four parallel scans would otherwise contend
+              # for the on-disk artifact cache's lock and time out. Only the
+              # vulnerability DB, read-only here, is shared on disk.
               if trivy image --quiet --skip-db-update --cache-dir "$RUNNER_TEMP/trivy-cache" \
+                  --cache-backend memory \
                   --image-src remote --scanners vuln,secret --timeout 15m \
                   --ignorefile .github/security/trivyignore.yaml \
                   --format json --output "$RUNNER_TEMP/reports/$name.json" "$1"; then
