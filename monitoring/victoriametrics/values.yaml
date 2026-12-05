@@ -15,14 +15,17 @@ victoriametrics:
     port: 8428
     targetPort: 8428
 
-  # VictoriaMetrics with minimal caching - trades query speed for low RAM
+  # VictoriaMetrics with minimal caching - trades query speed for low RAM.
+  # Startup rebuilds in-memory state for every active series, so the limit
+  # needs headroom above steady state: at 192Mi a three-node cluster sat at
+  # ~187Mi and every restart (including upgrades) was OOM-killed.
   resources:
     requests:
       cpu: 50m
-      memory: 64Mi
+      memory: 256Mi
     limits:
       cpu: 500m
-      memory: 192Mi
+      memory: 512Mi
 
   retention: "7d"
 
