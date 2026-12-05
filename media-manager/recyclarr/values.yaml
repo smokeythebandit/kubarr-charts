@@ -12,7 +12,7 @@ recyclarr:
   image:
     repository: ghcr.io/recyclarr/recyclarr
     pullPolicy: IfNotPresent
-    tag: "8.8.1"
+    tag: "9.0.0"
 
   # Where the rendered starter config (see the ConfigMap) is mounted. It is a
   # separate path from /config so a read-only ConfigMap never shadows the
