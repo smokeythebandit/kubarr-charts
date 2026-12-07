@@ -14,7 +14,7 @@ namespace:
 
 image:
   repository: rancher/local-path-provisioner
-  tag: v0.0.37
+  tag: v0.0.38
   pullPolicy: IfNotPresent
 
 # Image of the short-lived pods that create and remove volume directories.
