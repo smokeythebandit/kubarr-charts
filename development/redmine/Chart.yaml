@@ -2,8 +2,8 @@ apiVersion: v2
 name: redmine
 description: Redmine project and issue tracking
 type: application
-version: 7.0.3
-appVersion: "7.0.3"
+version: 7.0.4
+appVersion: "7.0.4"
 annotations:
   kubarr.io/display-name: "Redmine"
   kubarr.io/icon: "📋"
