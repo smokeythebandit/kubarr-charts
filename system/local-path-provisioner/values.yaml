@@ -1,4 +1,4 @@
-# Vendored from rancher/local-path-provisioner v0.0.37
+# Vendored from rancher/local-path-provisioner v0.0.38
 # (deploy/local-path-storage.yaml). The only functional changes are the data
 # path (a value, below) and the namespace's Pod Security level: the helper
 # pods mount hostPath volumes, which the default `baseline`/`restricted`
