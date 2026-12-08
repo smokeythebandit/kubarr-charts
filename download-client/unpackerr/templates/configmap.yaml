@@ -1,0 +1,35 @@
+{{- include "unpackerr.validate" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "unpackerr.fullname" . }}-config
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    {{- include "unpackerr.labels" . | nindent 4 }}
+data:
+  UN_PARALLEL: {{ .Values.unpackerr.parallel | quote }}
+  {{- if .Values.unpackerr.web.enabled }}
+  UN_WEBSERVER_LISTEN_ADDR: {{ printf "0.0.0.0:%v" .Values.unpackerr.service.targetPort | quote }}
+  UN_WEBSERVER_URLBASE: {{ .Values.unpackerr.basePath | quote }}
+  # Kubarr's gateway authenticates; see web in values.yaml.
+  UN_WEBSERVER_UI_PASSWORD: "noauth"
+  {{- range $i, $cidr := .Values.unpackerr.web.trustedProxies }}
+  UN_WEBSERVER_UPSTREAMS_{{ $i }}: {{ $cidr | quote }}
+  {{- end }}
+  {{- else }}
+  UN_WEBSERVER_LISTEN_ADDR: ""
+  {{- end }}
+  {{- if include "unpackerr.watchFolders" . }}
+  {{- range $mount := include "unpackerr.folders" . | fromJsonArray }}
+  {{- $key := include "unpackerr.folderKey" $mount.name }}
+  UN_FOLDER_{{ $key }}_PATH: {{ $mount.target | quote }}
+  UN_FOLDER_{{ $key }}_INTERVAL: {{ $.Values.unpackerr.pollInterval | quote }}
+  UN_FOLDER_{{ $key }}_MOVE_BACK: {{ $.Values.unpackerr.moveBack | toString | quote }}
+  UN_FOLDER_{{ $key }}_DELETE_AFTER: {{ $.Values.unpackerr.deleteExtractedAfter | quote }}
+  UN_FOLDER_{{ $key }}_DELETE_FILES: {{ ne $.Values.unpackerr.deleteExtractedAfter "0s" | toString | quote }}
+  UN_FOLDER_{{ $key }}_DELETE_ORIGINAL: "false"
+  {{- end }}
+  {{- end }}
+  {{- range $name, $value := .Values.unpackerr.env }}
+  {{ $name }}: {{ $value | toString | quote }}
+  {{- end }}

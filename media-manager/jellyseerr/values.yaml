@@ -194,6 +194,7 @@ networkPolicy:
   enabled: true
   ingressFrom:
     - openresty  # Kubarr gateway proxy
+    - jellyfin  # Jellyfin Enhanced requests and discovery
   egressTo:
     - jellyfin
     - sonarr
@@ -208,3 +209,10 @@ vpa:
     - memory
   minAllowed: {}
   maxAllowed: {}
+
+# Lets Kubarr's worker read this app's API key (pod exec in this namespace
+# only) to set up Jellyfin Enhanced without rotating the key.
+kubarrConfigAccess:
+  enabled: true
+  serviceAccount: kubarr
+  namespace: kubarr-worker

@@ -4,7 +4,7 @@ namespace:
 redmine:
   image:
     repository: library/redmine
-    tag: 7.0.2-bookworm
+    tag: 7.0.4-bookworm
     pullPolicy: IfNotPresent
   service:
     type: ClusterIP

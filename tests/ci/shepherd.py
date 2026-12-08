@@ -30,6 +30,11 @@ Action = Literal["ignore", "bump", "fix", "merge", "hold-major", "hold-platform"
 DEPENDABOT = "dependabot[bot]"
 BRANCH_PREFIX = "dependabot/helm/"
 REQUIRED_CHECKS = ("helm", "install")
+# The blocking security gates in ci.yml (image-scan only reports). A failure
+# here is a new privilege grant or a workflow hole -- nothing a chart edit by
+# Claude should paper over -- so it goes to the owner instead of the fix loop.
+SECURITY_CHECKS = ("manifest-scan", "workflow-audit")
+TRACKED_CHECKS = REQUIRED_CHECKS + SECURITY_CHECKS
 PLATFORM_CATEGORIES = {"system", "monitoring"}
 MAX_FIX_ATTEMPTS = 3
 PENDING = {"in_progress", "queued", "pending", "waiting", "requested"}
@@ -56,6 +61,11 @@ class ChartFacts:
     major: bool
 
 
+def security_failures(pr: PullRequest) -> list[str]:
+    return [name for name in SECURITY_CHECKS
+            if (state := pr.checks.get(name)) is not None and state not in PENDING and state != "success"]
+
+
 def decide(pr: PullRequest, facts: ChartFacts | None) -> Action:
     if pr.author != DEPENDABOT or not pr.head_ref.startswith(BRANCH_PREFIX):
         return "ignore"
@@ -69,7 +79,9 @@ def decide(pr: PullRequest, facts: ChartFacts | None) -> Action:
     if any(s is not None and s not in PENDING and s != "success" for s in states):
         attempts = sum(1 for label in pr.labels if label.startswith("ai-fix-attempt-"))
         return "fix" if attempts < MAX_FIX_ATTEMPTS else "needs-human"
-    if any(s != "success" for s in states):
+    if security_failures(pr):
+        return "needs-human"
+    if any(pr.checks.get(name) != "success" for name in TRACKED_CHECKS):
         return "wait"
     if facts.category in PLATFORM_CATEGORIES:
         return "ignore" if "platform-update" in pr.labels else "hold-platform"
@@ -171,7 +183,7 @@ def check_states(run, repo: str, sha: str) -> tuple[dict, dict]:
         if not line.strip():
             continue
         item = json.loads(line)
-        if item["name"] not in REQUIRED_CHECKS or item.get("app") != "github-actions":
+        if item["name"] not in TRACKED_CHECKS or item.get("app") != "github-actions":
             continue
         if item["name"] not in latest or item["id"] > latest[item["name"]]["id"]:
             latest[item["name"]] = item
@@ -270,7 +282,12 @@ def run_shepherd(repo, fix_out, dry_run=False, run=gh, checkout=materialize, com
                           if pr.conflicting else
                           "it touches more than one chart or a non-chart path, changes the chart's version "
                           "metadata, or its base chart is unreadable"
-                          if facts is None else f"{MAX_FIX_ATTEMPTS} automatic fix attempts did not make CI green")
+                          if facts is None else
+                          "a security check failed (" + ", ".join(security_failures(pr)) + "). See the "
+                          "job summary: bump to an image that carries the fix, or accept the finding in "
+                          "`.github/security/`"
+                          if security_failures(pr) else
+                          f"{MAX_FIX_ATTEMPTS} automatic fix attempts did not make CI green")
                 flag_human(run, repo, number, f"Shepherd needs a human here: {reason}.")
             elif action == "fix" and not fix_written:
                 logs_dir = Path(fix_out).parent / "fix-logs"

@@ -1,0 +1,191 @@
+# Dispatcharr (github.com/Dispatcharr/Dispatcharr, AGPL-3.0): manages IPTV
+# provider accounts (M3U or Xtream Codes), their EPG and connection limits, and
+# serves the channels as an HDHomeRun tuner plus M3U/XMLTV outputs. Kubarr's
+# worker adds it to Jellyfin's Live TV (tuner and guide). Provider credentials
+# are entered in Dispatcharr's own UI; Kubarr never stores them.
+#
+# The UI serves from the root of its host: give it a (sub)domain in Kubarr's
+# Domains settings (for example tv.example.com). A path under the main domain
+# does not work.
+
+namespace:
+  create: false
+  name: dispatcharr
+
+dispatcharr:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/dispatcharr/dispatcharr
+    pullPolicy: IfNotPresent
+    tag: "0.34.1"
+  basePath: ""
+  service:
+    type: ClusterIP
+    port: 9191
+    targetPort: 9191
+    annotations: {}
+  # Jellyfin's own door: a proxy in the pod that serves only the tuner, guide
+  # and stream paths and deletes X-Kubarr-User, so Jellyfin can neither open
+  # the UI nor sign in as anyone. Kubarr points Jellyfin's Live TV here.
+  tuner:
+    port: 9192
+    image:
+      repository: nginxinc/nginx-unprivileged
+      tag: "1.31.7-alpine"
+      pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 10m
+        memory: 16Mi
+      limits:
+        cpu: "1"
+        memory: 128Mi
+  # All-in-one mode: PostgreSQL and Redis run inside the pod, on /data.
+  env:
+    TZ: "Etc/UTC"
+    DISPATCHARR_ENV: "aio"
+    REDIS_HOST: "localhost"
+    CELERY_BROKER_URL: "redis://localhost:6379/0"
+    DISPATCHARR_LOG_LEVEL: "info"
+    # Reverse Proxy Auth trusts X-Kubarr-User only from these peers. Only the
+    # gateway can reach the UI port (network policy); Jellyfin uses the tuner
+    # port, whose proxy deletes the header and arrives from 127.0.0.1.
+    DISPATCHARR_TRUSTED_PROXIES: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+  resources:
+    requests:
+      cpu: 250m
+      memory: 768Mi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+  # First start initialises PostgreSQL and runs migrations.
+  startupProbe:
+    failureThreshold: 60
+    periodSeconds: 10
+
+# GPU for ffmpeg stream profiles that transcode (VA-API/QSV on Intel and AMD,
+# NVENC on NVIDIA). Plain pass-through needs none; Jellyfin transcodes for its
+# own clients either way. Kubarr's install wizard offers this choice.
+gpu:
+  enabled: false
+  provider: intel  # intel, nvidia, or amd
+  # Empty uses gpu.intel.com/i915 (intel) or nvidia.com/gpu (nvidia).
+  resourceName: ""
+  runtimeClassName: ""  # Optional, e.g. nvidia
+  supplementalGroups: []  # Optional numeric render/video device group IDs
+
+# Route Dispatcharr's own traffic (provider playlists, EPG and streams) through
+# a VPN: a gluetun sidecar with a kill switch. Kubarr fills these in when a VPN
+# is assigned to Dispatcharr. Both inbound ports stay reachable.
+vpn:
+  enabled: false
+  secretName: ""
+  # Dispatcharr uses 8001 (daphne) and 8002 (internal) itself, so gluetun's
+  # control server moves well clear of them, inside the same pod.
+  controlPort: 18001
+  image:
+    repository: qmcgaw/gluetun
+    tag: "v3.41.3"
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  killSwitch: true
+  firewallOutboundSubnets: ""
+  # Port forwarding via NAT-PMP (supported by ProtonVPN, PIA, AirVPN)
+  portForwarding:
+    enabled: false
+    upCommand: ""
+  # Server picker: chooses the fastest VPN server before gluetun starts and
+  # re-evaluates it while the pod runs. Reads fall back to these defaults.
+  picker:
+    enabled: true
+    shortlist: 5
+    sample: 40
+    initBudget: 60s
+    testSeconds: 8
+    testEndpoints:
+      - https://proof.ovh.net/files/100Mb.dat
+      - http://speedtest.tele2.net/100MB.zip
+    interval: 15m
+    degradeThreshold: 0.4
+    degradeChecks: 3
+    cooldown: 6h
+    switchWhileRunning: true
+    image:
+      repository: ghcr.io/smokeythebandit/kubarr-vpn-picker
+      tag: 26e9358
+      pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        cpu: 200m
+        memory: 128Mi
+
+# Network policy configuration
+
+# The entrypoint starts as root, prepares /data and drops to its own users for
+# PostgreSQL, Redis and the app, hence these capabilities (all within the
+# baseline Pod Security level).
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: false
+  capabilities:
+    drop:
+      - ALL
+    add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETUID
+      - SETGID
+      - KILL
+
+podSecurityContext:
+  seccompProfile:
+    type: RuntimeDefault
+
+serviceAccount:
+  create: true
+  name: dispatcharr
+  annotations: {}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}
+imagePullSecrets: []
+
+kubarr:
+  storage:
+    required:
+      main: []
+    reserved:
+      main: ["/data"]
+
+storage:
+  mounts: []
+  # Database, settings and logs. A private claim, never the shared export:
+  # PostgreSQL needs real ownership and fsync.
+  config:
+    migrationConfirmed: false
+    create: true
+    existingClaim: ""
+    size: 10Gi
+    storageClassName: "" # empty: cluster default StorageClass
+  media:
+    existingClaim: media-data
+
+networkPolicy:
+  enabled: true
+  # The gateway may reach the UI port only; Jellyfin the tuner port only.
+  uiFrom:
+    - openresty
+  tunerFrom:
+    - jellyfin

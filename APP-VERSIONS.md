@@ -86,6 +86,62 @@ The gateway now lets requests without a Kubarr session reach Jellyfin
 itself. This is what native clients need. Kubarr throttles failed password
 checks.
 
+### qBittorrent chart 5.3.0+23: pread/pwrite disk I/O
+
+The default disk I/O is now `PreadPwrite` (libtorrent 2.1, multi-threaded
+pread/pwrite). The `Posix` default from +22 stopped the OOM kills, but that
+backend is single-threaded and synchronous: over NFS it capped downloads at
+about 5 MB/s. `PreadPwrite` measured 60–80 MB/s on the same link and share.
+
+### qBittorrent chart 5.3.0+22: POSIX disk I/O
+
+qBittorrent now defaults to `Session\DiskIOType=Posix`. libtorrent 2's default
+memory-mapped file I/O counts mapped pages against the container's memory
+limit, so heavy disk activity got qBittorrent OOM-killed while its own memory
+was a few hundred MiB. Existing installs receive the key on the next start,
+because startup only adds missing keys. A value set in qBittorrent is kept.
+
+### OpenResty gateway 1.29.2+5.22: retry address on app errors
+
+When an app cannot be reached, the redirect to `/app-error` carries the
+address that failed (`retry`). On an app's own (sub)domain, Try Again then
+returns there instead of to `/<app>/`.
+
+### Headlamp chart 0.46.0+13 and gateway 1.29.2+5.21: sign in with Kubarr
+
+Headlamp no longer asks for a token. The chart creates `headlamp-admin`
+(bound to `cluster-admin`) and `headlamp-view` (bound to `view`), and lets only
+Kubarr's backend request tokens for those two accounts. For each user the
+backend picks the account by Kubarr role (`settings.manage` means admin) and
+mints a one-hour token, which it renews 10 minutes before expiry. The gateway
+forwards that token as `X-Kubarr-Kube-Token` (`kubarr.io/kube-token`) and the
+username as `X-Kubarr-User`, and Headlamp's `-proxy-auth` uses both. The
+gateway always overwrites both headers. Set `kubarrAccess.enabled=false` to
+return to token login.
+
+### OpenResty gateway 1.29.2+5.20: X-Kubarr-User
+
+The gateway forwards the signed-in Kubarr username as `X-Kubarr-User` to apps
+whose chart sets `kubarr.io/user-header`, and always overwrites the header.
+The `/api/` location, which also serves host-routed apps' own APIs, now sets
+`X-Kubarr-Identity` and `X-Kubarr-User` from Kubarr's answer as well. It used
+to pass client-supplied values through.
+
+### Jellyfin chart 12.3.0+21: Jellyfin Enhanced
+
+Installs [Jellyfin Enhanced](https://github.com/n00bcodr/Jellyfin-Enhanced)
+12.15.0.0 (GPL-3.0) through an init container. The container downloads the
+pinned release zip, verifies its sha256, and unpacks it into the plugin
+folder. If the download or the check fails, Jellyfin starts without the
+plugin. Jellyfin Enhanced injects its script while serving `index.html`, so
+nothing is written to the web folder. Kubarr fills in its Seerr, Sonarr and
+Radarr settings using each app's existing API key, so no key is rotated.
+Values changed in the plugin's own settings page are kept. Jellyfin may now
+reach Seerr, Sonarr and Radarr: Sonarr 4.0.20+27, Radarr 6.4.4+27 and Seerr
+3.5.1+19 accept it. To read each key, those charts let Kubarr's worker exec
+into their own pods, in that namespace only (`kubarrConfigAccess`). Set
+`jellyfinEnhanced.enabled=false` to leave the plugin out.
+
 ### Jellyseerr 2.7.3 → Seerr 3.5.1
 
 The chart, values root (`jellyseerr`), namespace, service, and private config claim
@@ -101,6 +157,89 @@ endpoints reported the expected versions and the migration succeeded.
 
 Reference: <https://docs.seerr.dev/migration-guide/>.
 
+## New application — 2026-11-10
+
+| Chart | Category | Image | Application version |
+| --- | --- | --- | --- |
+| Dispatcharr | media-server | `ghcr.io/dispatcharr/dispatcharr` | 0.33.0 |
+
+Dispatcharr (AGPL-3.0) manages IPTV provider accounts (M3U or Xtream Codes),
+their EPG and connection limits. It serves the channels as an HDHomeRun tuner,
+plus M3U and XMLTV outputs. It runs all-in-one: PostgreSQL and Redis share the
+pod, on a private claim. Its entrypoint starts as root and drops to its own
+users, with only baseline capabilities. Kubarr's worker adds its tuner and
+guide to Jellyfin's Live TV, and Jellyfin 12.3.0+22 may reach it. Provider
+credentials are entered in Dispatcharr's UI. The UI serves from the root of its
+host, so it needs its own (sub)domain in Kubarr's Domains settings.
+From 0.33.0+3 the chart takes the shared `gpu` values, so Kubarr's install
+wizard offers a GPU for ffmpeg stream profiles that transcode. Plain
+pass-through needs no GPU.
+From 0.33.0+4 Kubarr signs you in to Dispatcharr. The gateway sends the Kubarr
+username in `X-Kubarr-User` (`kubarr.io/user-header`), and Dispatcharr's
+Reverse Proxy Auth trusts it from private peers. Only the gateway may reach
+the UI port (9191). Jellyfin gets its own tuner port (9192): an nginx sidecar
+there serves only `/hdhr`, `/output` and `/proxy`, deletes `X-Kubarr-User`,
+and answers 403 for everything else. Jellyfin therefore cannot reach the
+sign-in or assert a user.
+From 0.33.0+5 the tuner port also serves channel logos
+(`/api/channels/logos/<id>/cache/`, GET only), which the guide and lineup point
+at. The rest of `/api` stays refused.
+From 0.33.0+6 a VPN assigned in Kubarr takes effect. The shared gluetun sidecar
+with its kill switch routes Dispatcharr's traffic (provider playlists, EPG and
+streams), the VPN server picker chooses the server, and both inbound ports
+stay open in gluetun's firewall. Since 0.33.0+7 gluetun's control server
+listens on 18001 (`vpn.controlPort`), because Dispatcharr uses 8001 and 8002
+inside the pod. kubarr-common's gluetun helper takes the port,
+default 8001, and Kubarr reads it from the `gluetun-ctrl` container port.
+From 0.33.0+9 the liveness probe runs `pg_isready` against the embedded
+PostgreSQL. A database that stops while nginx keeps answering now restarts the
+container instead of leaving Dispatcharr without data.
+
+## New application — 2026-11-07
+
+| Chart | Category | Image | Application version |
+| --- | --- | --- | --- |
+| Unpackerr | download-client | `ghcr.io/unpackerr/unpackerr` | 1.0.1 |
+| slskd | download-client | `slskd/slskd` | 0.26.2 |
+
+The `v1.0.1` tag (2026-10-29) was verified on GHCR. Unpackerr runs in folder
+mode: each writable `/downloads/*` mount is polled (NFS carries no file events
+between nodes) and archives are extracted next to themselves, so the managers
+import them on their next download check without sharing an API key. Checked
+with the image: a ZIP dropped into a polled folder was extracted in place and
+the archive kept. Unpackerr 1.0 replaced `[[folder]]` lists with keyed
+sections, hence `UN_FOLDER_<key>_*` variables. Its web server stays off: it
+would require a password and logs a generated admin key.
+
+### Unpackerr chart 1.0.1+3: web UI
+
+Unpackerr's web UI is on, at `/unpackerr` behind Kubarr's gateway, and the
+dashboard offers it as an app. It shows the queue, history and logs. Its own
+login is off (`noauth`). The network policy lets only the gateway connect, and
+the gateway requires a Kubarr session that is allowed to open Unpackerr.
+`noauth` only trusts requests from `unpackerr.web.trustedProxies` (the private
+ranges by default, since the gateway's pod IP changes). The live updates
+WebSocket checks the browser's Origin against the Host, and the gateway
+forwards Host without a port, so live updates work on a domain on the default
+port but not on a `host:port` address. Settings changed in the UI do not
+persist, because Kubarr configures Unpackerr through its environment. Set
+`unpackerr.web.enabled=false` to turn the UI off.
+
+### Unpackerr chart 1.0.1+2: follow Sonarr, Radarr and Lidarr
+
+Unpackerr now follows the Starr apps' download queues by default
+(`starrLink`). Kubarr's worker reads each installed app's existing API key and
+writes `UN_SONARR_0_*`, `UN_RADARR_0_*` and `UN_LIDARR_0_*` into the
+`kubarr-unpackerr-starr` Secret, then restarts Unpackerr when those values
+change. Unpackerr extracts what the apps are waiting for and removes the
+extracted copy after they import it. The archive is kept, so torrents keep
+seeding. Folder watching turns off while the link is on, because watching the
+same folders as well would extract twice. Set `unpackerr.folderWatch=true` to
+keep it, or `starrLink.enabled=false` to return to folder mode. Unpackerr may
+now reach Sonarr, Radarr and Lidarr, and Sonarr 4.0.20+28, Radarr 6.4.4+28
+and Lidarr 3.1.6+12 accept it. Lidarr also lets Kubarr's worker read its key
+by exec, in its own namespace only. The chart moves to kubarr-common 0.8.4.
+
 ## New applications — 2026-11-01
 
 Thirteen charts added. Each image tag below was verified against its registry
@@ -115,6 +254,7 @@ nightly, develop and beta channels were excluded, as everywhere else here.
 | Bazarr | media-manager | `ghcr.io/linuxserver/bazarr` | 1.6.2 |
 | Recyclarr | media-manager | `ghcr.io/recyclarr/recyclarr` | 8.8.1 |
 | Navidrome | media-server | `deluan/navidrome` | 0.64.2 |
+| LMS | media-server | `epoupon/lms` | 3.82.0 |
 | Audiobookshelf | media-server | `ghcr.io/advplyr/audiobookshelf` | 2.37.2 |
 | Komga | media-server | `gotson/komga` | 1.29.2 |
 | Calibre-Web Automated | media-server | `ghcr.io/crocodilestick/calibre-web-automated` | 4.0.8 |

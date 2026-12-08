@@ -12,7 +12,7 @@ plex:
   image:
     repository: ghcr.io/linuxserver/plex
     pullPolicy: IfNotPresent
-    tag: "1.43.5"
+    tag: "1.43.6"
 
   # Service configuration
   service:

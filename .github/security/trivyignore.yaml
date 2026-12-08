@@ -1,0 +1,12 @@
+# Vulnerabilities the image scan (Validate, ci.yml) leaves out of its report.
+#
+# The scan never blocks; this only keeps known noise out of the report, e.g.
+# a CVE upstream has assessed as not applicable. Every entry needs a reason
+# and an expiry, so it is looked at again.
+#
+# vulnerabilities:
+#   - id: CVE-2026-12345
+#     paths: []            # optional: limit to a package path
+#     statement: "upstream: vulnerable code path is not built into the image"
+#     expired_at: 2027-01-31
+vulnerabilities: []
