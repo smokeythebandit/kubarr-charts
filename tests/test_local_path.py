@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import unittest
 
@@ -30,8 +31,11 @@ def one(docs, kind):
 class LocalPathTests(unittest.TestCase):
     def test_chart_metadata(self):
         meta = yaml.safe_load((CHART / "Chart.yaml").read_text())
-        # The build number moves with every chart change; pin only the shape.
-        self.assertRegex(meta["version"], r"^0\.0\.37\+\d+$")
+        # The chart version tracks the upstream release (appVersion without the
+        # leading "v"), optionally followed by a +build number for chart-only
+        # changes; pin only that shape so upstream bumps don't break the test.
+        upstream = str(meta["appVersion"]).removeprefix("v")
+        self.assertRegex(meta["version"], rf"^{re.escape(upstream)}(\+\d+)?$")
         self.assertEqual(meta["annotations"]["kubarr.io/system"], "true")
         self.assertEqual(meta["annotations"]["kubarr.io/hidden"], "true")
 

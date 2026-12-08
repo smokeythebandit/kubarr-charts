@@ -2,8 +2,8 @@ apiVersion: v2
 name: local-path-provisioner
 description: Local-path provisioner for node-local Kubarr storage
 type: application
-version: 0.0.37+5
-appVersion: "v0.0.37"
+version: 0.0.38
+appVersion: "v0.0.38"
 annotations:
   kubarr.io/display-name: "Local Path Provisioner"
   kubarr.io/icon: "💾"
