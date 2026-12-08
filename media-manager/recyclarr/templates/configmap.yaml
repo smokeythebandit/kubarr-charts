@@ -1,3 +1,4 @@
+{{- include "recyclarr.validate" . -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -6,18 +7,40 @@ metadata:
   labels:
     {{- include "recyclarr.labels" . | nindent 4 }}
 data:
+  # Read once at startup; the Deployment's checksum annotation restarts the
+  # server when it changes.
+  settings.yml: |
+    # yaml-language-server: $schema=https://schemas.recyclarr.dev/v{{ .Chart.AppVersion | splitList "." | first }}/settings-schema.json
+    # Rendered by the Kubarr recyclarr chart from recyclarr.schedule and
+    # recyclarr.syncTimeout. Edit it through Helm values.
+    server:
+      schedule:
+        {{- if include "recyclarr.scheduleEnabled" . }}
+        enabled: true
+        {{- else }}
+        # Off: no instance has an API key Secret yet (or an 8.x
+        # recyclarr.cronJob.suspend=true is still set), so there is nothing
+        # a scheduled sync could do.
+        enabled: false
+        {{- end }}
+        cron: {{ include "recyclarr.scheduleCron" . | quote }}
+      sync_timeout: {{ int .Values.recyclarr.syncTimeout }}
+      logging:
+        # kubectl logs is read by people, and fluent-bit collects it either way.
+        format: text
+        # The console output is the log; files would only fill /data.
+        files: false
   recyclarr.yml: |
-    # yaml-language-server: $schema=https://schemas.recyclarr.dev/v8/config-schema.json
+    # yaml-language-server: $schema=https://schemas.recyclarr.dev/v{{ .Chart.AppVersion | splitList "." | first }}/config-schema.json
     ############################################################################
     # Starter configuration, rendered by the Kubarr recyclarr chart.
     #
-    # It is mounted read-only at {{ .Values.recyclarr.configFile }} and passed to
-    # `recyclarr sync --config`. Recyclarr's own writable directory stays at
-    # /config (the private claim), which is where it keeps the TRaSH-Guides
-    # clone and its per-instance sync state.
+    # It is mounted read-only at /config/configs/recyclarr.yml, where the
+    # recyclarr server loads it at startup. The server's writable state lives
+    # in /state (server.db) and its TRaSH-Guides clone in /data.
     #
     # No API key appears here. Each instance reads its key from an environment
-    # variable that the CronJob fills from a Kubernetes Secret, so this
+    # variable that the Deployment fills from a Kubernetes Secret, so this
     # ConfigMap can be read, diffed and shared as it is.
     #
     # Edit it through Helm values (recyclarr.instances.*), not in place: an

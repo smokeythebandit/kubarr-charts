@@ -1,6 +1,6 @@
-{{- /* Not the shared helper: that one describes a long-running server with a
-Service and an ingress list. Recyclarr has neither -- it is a scheduled client
-that opens connections and is never called. */ -}}
+{{- /* Not the shared helper: that one describes a server with a Service and
+an ingress list. Recyclarr has neither -- its server only syncs on a schedule,
+opening connections, and its API is only called from inside its own pod. */ -}}
 {{- if .Values.networkPolicy.enabled }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -17,7 +17,8 @@ spec:
     - Ingress
     - Egress
   # Declared and empty on purpose: nothing in the cluster calls recyclarr, so
-  # every inbound connection is denied.
+  # every inbound connection is denied. Kubelet probes on the management port
+  # are not subject to NetworkPolicy.
   ingress: []
   egress:
     # Allow DNS resolution

@@ -14,62 +14,58 @@ recyclarr:
     pullPolicy: IfNotPresent
     tag: "9.0.0"
 
-  # Where the rendered starter config (see the ConfigMap) is mounted. It is a
-  # separate path from /config so a read-only ConfigMap never shadows the
-  # directory recyclarr has to write its cache and sync state into.
-  configFile: /etc/recyclarr/recyclarr.yml
+  # Recyclarr 9 is a long-running server, not a one-shot CLI. The pod runs
+  # the server; it syncs on the schedule below and on demand:
+  #
+  #   kubectl -n recyclarr exec deploy/recyclarr -- recyclarr sync
+  #
+  # (Container arguments no longer run CLI commands, which is why 8.x's
+  # CronJob is gone: a Job would only start a server and never sync.)
+  #
+  # Upgrading from chart 8.x: the CronJob is replaced by a Deployment. Old
+  # values are still honoured where they mean something --
+  # recyclarr.cronJob.schedule becomes schedule.cron, and
+  # recyclarr.cronJob.suspend=true disables the schedule -- and the rest of
+  # the cronJob and sync blocks are ignored.
+  schedule:
+    # Written to settings.yml as server.schedule. The cron expression is
+    # evaluated in the container's time zone (env.TZ below). TRaSH-Guides
+    # changes slowly; nightly, off-peak, is plenty.
+    #
+    # The schedule only runs while at least one instance below has an API key
+    # Secret: with nothing to sync every run would fail, which is what 8.x's
+    # suspended-on-install CronJob avoided.
+    enabled: true
+    cron: "0 4 * * *"
+  # Minutes a single sync may run before the server cancels it
+  # (server.sync_timeout). A sync is minutes of work; past half an hour it is
+  # wedged.
+  syncTimeout: 30
 
-  # Schedule. The image ships its own cron scheduler, which this chart does not
-  # use: a CronJob gives Kubernetes the history, the concurrency rule and the
-  # suspend switch instead of hiding them inside a long-running pod.
-  cronJob:
-    # TRaSH-Guides changes slowly; nightly, off-peak, is plenty.
-    schedule: "0 4 * * *"
-    # Suspended on install: with no API key Secret yet (see instances below)
-    # every run would fail with nothing to sync. Set to false once at least one
-    # instance is configured.
-    suspend: true
-    # Control-plane time zone for the schedule above, e.g. "Europe/Amsterdam".
-    # Empty means the controller's own zone (normally UTC).
-    timeZone: ""
-    # A second sync would race the first over the same profiles.
-    concurrencyPolicy: Forbid
-    # A run missed by more than this (node drain, control-plane restart) waits
-    # for the next slot rather than firing late.
-    startingDeadlineSeconds: 300
-    successfulJobsHistoryLimit: 3
-    failedJobsHistoryLimit: 3
-    # A failed sync is usually a wrong URL or key, not a blip: retry twice.
-    backoffLimit: 2
-    # A sync is minutes of work; past half an hour it is wedged.
-    activeDeadlineSeconds: 1800
-    # Finished Jobs are cleaned up by the history limits above. Set a number of
-    # seconds to have the TTL controller remove them sooner.
-    ttlSecondsAfterFinished: null
-    # Must be OnFailure or Never; a Job cannot use Always.
-    restartPolicy: OnFailure
+  # The server refuses to start without an API key of at least 32 characters.
+  # It guards the HTTP API on port 7982, which nothing in the cluster calls;
+  # the in-pod `recyclarr` CLI reads it from the same file. By default the
+  # chart generates one into a Secret and keeps it across upgrades. Set
+  # existingSecret to supply your own (the key named by `key`).
+  apiKey:
+    existingSecret: ""
+    key: api-key
 
-  sync:
-    # Which services to sync: empty syncs every configured instance.
-    # "radarr" or "sonarr" narrows it.
-    service: ""
-    # Extra arguments to `recyclarr sync`, e.g. ["--preview"] for a dry run.
-    extraArgs: []
-
-  # Environment variables. RECYCLARR_CONFIG_DIR is already /config in the image
-  # and must stay there: it is the private claim mounted below.
+  # Environment variables. The chart sets the RECYCLARR_* directories and the
+  # API key file itself; anything here must not repeat them.
   env:
     TZ: "Etc/UTC"
-    # git needs a writable HOME, and the root filesystem is read-only.
-    HOME: "/config"
+    # git needs a writable HOME, and the root filesystem and /config are
+    # read-only. /data is the server's scratch data directory.
+    HOME: "/data"
 
   # The instances to sync into.
   #
   # API keys are never values. Each instance names a Kubernetes Secret and the
-  # key inside it; the CronJob exposes that as an environment variable and the
-  # rendered config reads it with recyclarr's `!env_var` tag. An instance with
-  # no Secret is rendered commented out instead of failing every run, which is
-  # also why cronJob.suspend starts true.
+  # key inside it; the Deployment exposes that as an environment variable and
+  # the rendered config reads it with recyclarr's `!env_var` tag. An instance
+  # with no Secret is rendered commented out instead of failing every run, and
+  # while no instance is live the schedule stays off.
   #
   # baseUrl must carry the reverse-proxy base path the target chart sets
   # (radarr.basePath / sonarr.basePath), because that is the only path those
@@ -77,7 +73,7 @@ recyclarr:
   instances:
     radarr:
       enabled: true
-      # Instance name in recyclarr.yml; also what `sync --instance` selects.
+      # Instance name in the config; also what `sync --instance` selects.
       name: movies
       baseUrl: http://radarr.radarr.svc.cluster.local:7878/radarr
       apiKeySecret:
@@ -107,11 +103,15 @@ recyclarr:
   # guide data through /tmp.
   tmp:
     sizeLimit: 256Mi
+  # RECYCLARR_DATA_DIR: the TRaSH-Guides clone and logs, rebuilt from upstream
+  # on every start, so always an emptyDir.
+  data:
+    sizeLimit: 1Gi
 
   resources:
     requests:
       cpu: 50m
-      memory: 128Mi
+      memory: 256Mi
     limits:
       cpu: 500m
       memory: 512Mi
@@ -130,41 +130,43 @@ kubarr:
     # Paths this chart's own templates already occupy, which a user mount
     # must not shadow.
     reserved:
-      main: ["/config", "/etc/recyclarr/recyclarr.yml", "/tmp"]
+      main: ["/config", "/data", "/state", "/secrets", "/tmp"]
 
 storage:
   # Recyclarr never touches the shared media export; it only ever talks to the
   # Radarr and Sonarr APIs. The list stays empty and the claim below is the
   # chart's only volume.
   mounts: []
-  # /config holds recyclarr's configuration directory: the TRaSH-Guides clone
-  # it caches and the sync state that lets it recognise the custom formats it
-  # created on an earlier run. Both are rebuilt from upstream on the next run,
-  # so the default is ephemeral.
+  # The private claim, when there is one, is recyclarr's state directory
+  # (RECYCLARR_STATE_DIR, mounted at /state). It holds server.db, the record
+  # of which custom formats and profiles recyclarr created on an earlier sync.
+  # /config itself is the read-only rendered configuration (see the
+  # ConfigMap), and the guide clone lives in an emptyDir at /data.
   #
-  # A claim cannot be the default here. This chart's only workload is a
-  # CronJob, which creates no pod until its schedule fires -- and none at all
-  # while suspended, which is how it ships. The cluster default StorageClass
-  # is typically WaitForFirstConsumer (local-path is), so the claim stays
-  # Pending with nothing to consume it, and the install waits on a bind that
-  # cannot happen until it times out and rolls back.
+  # Without a claim /state is an emptyDir. That is the default, and it is
+  # safe: recyclarr 9 adopts resources that match by name on the next sync,
+  # so losing the state costs a slower first sync, not duplicates. It stays
+  # the default because Kubarr's install wizard reads these defaults and
+  # rejects a private config that neither creates a claim nor names an
+  # existing one ("Select a distinct existing private config claim"); no key
+  # at all means this chart simply has no private config for the wizard to
+  # offer, and an 8.x install upgrades without a claim migration.
   #
-  # The key is absent rather than present-and-disabled, because Kubarr's
-  # install wizard reads these defaults and rejects a private config that
-  # neither creates a claim nor names an existing one ("Select a distinct
-  # existing private config claim"). No key at all means this chart simply has
-  # no private config for the wizard to offer.
-  #
-  # To keep the cache across runs, add the block back with create: true and a
-  # storageClassName whose binding mode is Immediate, or point existingClaim
-  # at a claim that is already bound:
+  # To keep the state across restarts, add the block back:
   #
   #   config:
   #     migrationConfirmed: false
   #     create: true
   #     existingClaim: ""
-  #     size: 2Gi
-  #     storageClassName: kubarr-nfs
+  #     size: 1Gi
+  #     storageClassName: ""
+  #
+  # Upgrading an 8.x install that already had this block: keep it as it is.
+  # The same claim, which 8.x mounted at /config, is now mounted at /state.
+  # Recyclarr reuses a v8 config volume as its state directory on first start:
+  # it moves the old state/ subfolder up to the state root and logs a warning
+  # listing the other 8.x leftovers (repositories, cache, logs), which it
+  # leaves in place and which can be deleted by hand.
   media:
     # Not mounted anywhere by this chart; named only so the shared storage
     # validator can prove the private config claim is a different claim.
@@ -211,8 +213,10 @@ imagePullSecrets: []
 # Network policy configuration
 #
 # Egress only: recyclarr reads the TRaSH guides over HTTPS and writes profiles
-# into the instances it is pointed at. Nothing calls it, so ingress is denied
-# outright rather than left unspecified.
+# into the instances it is pointed at. Nothing in the cluster calls its API
+# (the CLI runs inside the pod, over loopback), and kubelet probes are not
+# subject to NetworkPolicy, so ingress is denied outright rather than left
+# unspecified.
 networkPolicy:
   enabled: true
   egressTo:

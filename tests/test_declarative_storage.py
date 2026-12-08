@@ -28,9 +28,10 @@ PRIVATE_CONFIG_ONLY = (
     "media-manager/recyclarr", "monitoring/alertmanager",
 )
 # Charts whose private claim is opt-in, with the values that turn it on.
-# Recyclarr's /config is ephemeral by default: its only workload is a
-# suspended CronJob, so a WaitForFirstConsumer claim would never bind and the
-# install would wait for it until it timed out.
+# Recyclarr's state directory is ephemeral by default: it adopts matching
+# resources on its next sync, and leaving the claim out keeps 8.x installs
+# (whose only workload was a suspended CronJob that could never bind one)
+# upgrading without a claim migration.
 CLAIM_OPT_IN = {
     # The whole block is absent from the chart's values, so opting in supplies
     # every key the claim contract needs.
@@ -50,6 +51,9 @@ CLAIM_OPT_IN = {
 CONFIG_PATHS = {
     "media-manager/jellyseerr": "/app/config",
     "media-server/tdarr": "/app/server",
+    # /config is recyclarr's read-only rendered configuration; the claim holds
+    # its state directory (RECYCLARR_STATE_DIR).
+    "media-manager/recyclarr": "/state",
     "download-client/slskd": "/app",
     "monitoring/alertmanager": "/alertmanager",
 }

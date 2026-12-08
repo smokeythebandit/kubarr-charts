@@ -23,10 +23,10 @@ annotations:
   kubarr.io/display-name: "Recyclarr"
   kubarr.io/icon: "♻️"
   kubarr.io/category: "media-manager"
-  # Recyclarr is a command-line sync job, not a server: it has no listener and
-  # no page, so it refuses browsing and the dashboard offers no "open" tile. It
-  # stays listed because the one thing a user wants from it is the status of the
-  # last scheduled run.
+  # Recyclarr is a headless sync server: its only listener is an API-key
+  # guarded HTTP API with no page worth opening, so it refuses browsing and the
+  # dashboard offers no "open" tile. It stays listed because the one thing a
+  # user wants from it is the status of the last scheduled sync.
   #
   # It is not a system component. "system" here means a platform component the
   # CLI bootstraps (node-exporter, victoriametrics, fluent-bit, postgresql), and

@@ -19,20 +19,54 @@
 {{- if and $i.enabled (ne (default "" (default dict $i.apiKeySecret).name) "") -}}true{{- end -}}
 {{- end }}
 
-{{/* Reject anything recyclarr cannot sync before a Job is created for it. */}}
+{{/* The 8.x CronJob settings a user may still carry in their values. Only
+     the schedule and the suspend switch still mean something. */}}
+{{- define "recyclarr.legacyCronJob" -}}
+{{- toYaml (default dict .Values.recyclarr.cronJob) -}}
+{{- end }}
+
+{{/* The cron expression the server schedules syncs with: an 8.x
+     cronJob.schedule wins, so an upgrade keeps the schedule it had. */}}
+{{- define "recyclarr.scheduleCron" -}}
+{{- $legacy := include "recyclarr.legacyCronJob" . | fromYaml -}}
+{{- default (default dict .Values.recyclarr.schedule).cron $legacy.schedule -}}
+{{- end }}
+
+{{/* Whether the server's built-in schedule runs. Off while no instance is
+     live (every run would fail with nothing to sync) and while an 8.x
+     cronJob.suspend=true is still set. */}}
+{{- define "recyclarr.scheduleEnabled" -}}
+{{- $legacy := include "recyclarr.legacyCronJob" . | fromYaml -}}
+{{- $anyActive := false -}}
+{{- range $service, $instance := .Values.recyclarr.instances -}}
+{{- if eq (include "recyclarr.instanceActive" (dict "instance" $instance)) "true" -}}{{- $anyActive = true -}}{{- end -}}
+{{- end -}}
+{{- if and (default dict .Values.recyclarr.schedule).enabled $anyActive (ne (toString $legacy.suspend) "true") -}}true{{- end -}}
+{{- end }}
+
+{{/* The Secret holding the server API key. */}}
+{{- define "recyclarr.apiKeySecret" -}}
+{{- default (printf "%s-api-key" (include "recyclarr.fullname" .)) .Values.recyclarr.apiKey.existingSecret -}}
+{{- end }}
+
+{{/* Reject anything recyclarr cannot start or sync with. Its server stops at
+     startup on an invalid config, so these fail at render time instead. */}}
 {{- define "recyclarr.validate" -}}
-{{- $cron := .Values.recyclarr.cronJob -}}
-{{- if not (has $cron.concurrencyPolicy (list "Allow" "Forbid" "Replace")) -}}
-{{- fail "recyclarr.cronJob.concurrencyPolicy must be Allow, Forbid or Replace" -}}
+{{- $cron := include "recyclarr.scheduleCron" . -}}
+{{- if not (regexMatch "^[^\\s]+(\\s+[^\\s]+){4,5}$" (trim $cron)) -}}
+{{- fail "recyclarr.schedule.cron must be a cron expression string" -}}
 {{- end -}}
-{{- if not (has $cron.restartPolicy (list "OnFailure" "Never")) -}}
-{{- fail "recyclarr.cronJob.restartPolicy must be OnFailure or Never; a Job cannot use Always" -}}
+{{- $timeout := .Values.recyclarr.syncTimeout -}}
+{{- if not (and (or (kindIs "float64" $timeout) (kindIs "int64" $timeout) (kindIs "int" $timeout)) (eq (float64 $timeout) (float64 (int $timeout))) (ge (int $timeout) 1)) -}}
+{{- fail "recyclarr.syncTimeout must be a whole number of minutes, at least 1" -}}
 {{- end -}}
-{{- if not (kindIs "string" $cron.schedule) -}}
-{{- fail "recyclarr.cronJob.schedule must be a cron expression string" -}}
+{{- if not (regexMatch "^[A-Za-z0-9_.-]+$" (toString .Values.recyclarr.apiKey.key)) -}}
+{{- fail "recyclarr.apiKey.key must be a Secret key name" -}}
 {{- end -}}
-{{- if not (has .Values.recyclarr.sync.service (list "" "radarr" "sonarr")) -}}
-{{- fail "recyclarr.sync.service must be empty (both), radarr or sonarr" -}}
+{{- range $key, $_ := .Values.recyclarr.env -}}
+{{- if hasPrefix "RECYCLARR_" $key -}}
+{{- fail (printf "recyclarr.env.%s is set by the chart; use recyclarr.apiKey and the storage values instead" $key) -}}
+{{- end -}}
 {{- end -}}
 {{- range $service, $instance := .Values.recyclarr.instances -}}
 {{- if not (has $service (list "radarr" "sonarr")) -}}
@@ -70,7 +104,7 @@
 {{ $p }}{{ $service }}:
 {{ $p }}  {{ $i.name }}:
 {{ $p }}    base_url: {{ $i.baseUrl }}
-{{ $p }}    # Read from the environment, which the CronJob fills from a Secret.
+{{ $p }}    # Read from the environment, which the Deployment fills from a Secret.
 {{ $p }}    api_key: !env_var {{ include "recyclarr.apiKeyEnv" (dict "service" $service) }}
 {{ $p }}    quality_definition:
 {{ $p }}      type: {{ $i.qualityDefinition }}
@@ -91,10 +125,9 @@
 {{- end }}
 
 {{/*
-Whether /config is backed by a claim. False means an emptyDir: recyclarr
-rebuilds the TRaSH clone and its sync state from upstream, and a claim cannot
-bind at install time because this chart's only workload is a CronJob that
-creates no pod while suspended.
+Whether the state directory (/state) is backed by the private claim. False
+means an emptyDir: recyclarr adopts matching resources on its next sync, so
+the claim is opt-in (see storage.config in values.yaml).
 */}}
 {{- define "recyclarr.configPersistent" -}}
 {{- $config := default dict .Values.storage.config -}}
