@@ -252,7 +252,7 @@ nightly, develop and beta channels were excluded, as everywhere else here.
 | FlareSolverr | indexer | `ghcr.io/flaresolverr/flaresolverr` | 3.5.2 |
 | Lidarr | media-manager | `ghcr.io/linuxserver/lidarr` | 3.1.6 |
 | Bazarr | media-manager | `ghcr.io/linuxserver/bazarr` | 1.6.2 |
-| Recyclarr | media-manager | `ghcr.io/recyclarr/recyclarr` | 8.8.1 |
+| Recyclarr | media-manager | `ghcr.io/recyclarr/recyclarr` | 9.0.0 |
 | Navidrome | media-server | `deluan/navidrome` | 0.64.2 |
 | LMS | media-server | `epoupon/lms` | 3.82.0 |
 | Audiobookshelf | media-server | `ghcr.io/advplyr/audiobookshelf` | 2.37.2 |

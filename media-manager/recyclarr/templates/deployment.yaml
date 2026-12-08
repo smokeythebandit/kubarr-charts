@@ -1,0 +1,148 @@
+{{- include "recyclarr.validate" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "recyclarr.fullname" . }}
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    {{- include "recyclarr.labels" . | nindent 4 }}
+spec:
+  # One server owns server.db and the guide clone. Recreate stops the old pod
+  # before the new one opens them (and before an RWO claim has to move).
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "recyclarr.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        # settings.yml and the environment are read only at startup.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+      {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "recyclarr.selectorLabels" . | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "recyclarr.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: recyclarr
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: "{{ .Values.recyclarr.image.repository }}:{{ .Values.recyclarr.image.tag }}"
+          imagePullPolicy: {{ .Values.recyclarr.image.pullPolicy }}
+          # No args: the image runs the recyclarr server, and rejects 8.x-style
+          # CLI arguments. Syncs run on the schedule in settings.yml, or on
+          # demand with `kubectl exec deploy/recyclarr -- recyclarr sync`.
+          env:
+            # The image fixes RECYCLARR_CONFIG_DIR=/config, where the rendered
+            # configuration is mounted read-only. Writable directories are
+            # moved out of it, which is what lets it stay read-only.
+            - name: RECYCLARR_STATE_DIR
+              value: /state
+            - name: RECYCLARR_DATA_DIR
+              value: /data
+            # The key is read from a file on every request. The empty variable
+            # is what the server treats as unset, so only the file applies.
+            - name: RECYCLARR_API_KEY
+              value: ""
+            - name: RECYCLARR_API_KEY_FILE
+              value: /secrets/api-key
+            {{- range $key, $value := .Values.recyclarr.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- range $service, $instance := .Values.recyclarr.instances }}
+            {{- if eq (include "recyclarr.instanceActive" (dict "instance" $instance)) "true" }}
+            - name: {{ include "recyclarr.apiKeyEnv" (dict "service" $service) }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $instance.apiKeySecret.name | quote }}
+                  key: {{ $instance.apiKeySecret.key | quote }}
+            {{- end }}
+            {{- end }}
+          ports:
+            # The bearer-authenticated HTTP API. Nothing in the cluster calls
+            # it, so there is no Service; the in-pod CLI uses loopback.
+            - name: http
+              containerPort: 7982
+              protocol: TCP
+            # /livez, /readyz and /metrics, unauthenticated.
+            - name: management
+              containerPort: 7983
+              protocol: TCP
+          # The server opens no port until its first TRaSH-Guides download
+          # finishes, which can take minutes on a slow link: ten minutes here.
+          startupProbe:
+            httpGet:
+              path: /livez
+              port: management
+            periodSeconds: 5
+            failureThreshold: 120
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: management
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: management
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.recyclarr.resources | nindent 12 }}
+          volumeMounts:
+            - name: recyclarr-config
+              mountPath: /config
+              readOnly: true
+            {{- include "kubarr-common.storage.configMount" (dict "root" . "mountPath" "/state") | nindent 12 }}
+            - name: data
+              mountPath: /data
+            - name: api-key
+              mountPath: /secrets
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # settings.yml at the root and the starter config under configs/, the
+        # layout the server reads. One read-only volume, so nothing has to be
+        # created inside /config.
+        - name: recyclarr-config
+          configMap:
+            name: {{ include "recyclarr.fullname" . }}-config
+            items:
+              - key: settings.yml
+                path: settings.yml
+              - key: recyclarr.yml
+                path: configs/recyclarr.yml
+        {{- if include "recyclarr.configPersistent" . }}
+        {{- include "kubarr-common.storage.configVolume" (dict "root" . "fullname" (include "recyclarr.fullname" .)) | nindent 8 }}
+        {{- else }}
+        - name: config
+          emptyDir: {}
+        {{- end }}
+        - name: data
+          emptyDir:
+            sizeLimit: {{ .Values.recyclarr.data.sizeLimit | quote }}
+        - name: api-key
+          secret:
+            secretName: {{ include "recyclarr.apiKeySecret" . }}
+            items:
+              - key: {{ .Values.recyclarr.apiKey.key }}
+                path: api-key
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.recyclarr.tmp.sizeLimit | quote }}
+      {{- include "kubarr-common.scheduling" . | nindent 6 }}
