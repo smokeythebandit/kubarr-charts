@@ -314,7 +314,7 @@ kubarrPlugin:
   enabled: true
   image:
     repository: ghcr.io/smokeythebandit/kubarr-jellyfin
-    tag: "1.0.0"
+    tag: "1.0.1"
     pullPolicy: IfNotPresent
   # Kubarr's API inside the cluster.
   apiUrl: http://kubarr-backend.kubarr-backend.svc.cluster.local:8000
