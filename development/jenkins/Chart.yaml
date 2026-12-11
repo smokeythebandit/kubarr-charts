@@ -2,8 +2,8 @@ apiVersion: v2
 name: jenkins
 description: Jenkins LTS continuous integration controller
 type: application
-version: 2.593.0
-appVersion: "2.593"
+version: 2.594.0
+appVersion: "2.594"
 annotations:
   kubarr.io/display-name: "Jenkins"
   kubarr.io/icon: "🔧"
