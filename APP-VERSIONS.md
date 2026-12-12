@@ -16,7 +16,7 @@ and `appVersion` metadata were updated together. Nightly/develop tags are exclud
 | Jackett | 0.24.2903 | Latest available LinuxServer image; newer than PR #8 |
 | Radarr | 6.4.4 | Stable image, not Radarr 7 nightly |
 | Sonarr | 4.0.20 | Stable image, not Sonarr 5 develop |
-| Jellyfin | 12.3 | Pinned LinuxServer build `12.3ubu2604-ls56` |
+| Jellyfin | 12.4 | Pinned LinuxServer build `12.4ubu2604-ls63` |
 | Plex | 1.43.5 | Latest available LinuxServer stable image |
 | Frigate | 0.18.2 | Official image |
 | Immich | 3.3.5 | Server and machine-learning versions match; Valkey pinned to 9.1.2 |
@@ -126,6 +126,21 @@ whose chart sets `kubarr.io/user-header`, and always overwrites the header.
 The `/api/` location, which also serves host-routed apps' own APIs, now sets
 `X-Kubarr-Identity` and `X-Kubarr-User` from Kubarr's answer as well. It used
 to pass client-supplied values through.
+
+### Jellyfin chart 12.4.0: Jellyfin 12.4 and Moonbase
+
+Moves to the LinuxServer build `12.4ubu2604-ls63`. Dependabot does not offer
+this tag: LinuxServer's Jellyfin tags put the version directly against the
+`ubu2604` suffix, which Dependabot cannot parse.
+
+Adds [Moonbase](https://github.com/Moonfin-Client/Plugin) 3.1.1.0 (GPL-3.0),
+the server plugin for the Moonfin clients, to `jellyfinPlugins`. It syncs
+settings across Moonfin apps, serves the Moonfin web app at `/Moonfin/Web/`,
+and proxies Seerr. It is built against Jellyfin 10.10 and loads on 12.3 and
+12.4 alongside the other pinned plugins. Moonbase's zip ships its own
+`meta.json` with two assemblies. The installer now keeps a shipped `meta.json`
+but always turns `autoUpdate` off, so Jellyfin cannot replace the pinned
+release. Set the Moonbase entry's `enabled: false` to leave it out.
 
 ### Jellyfin chart 12.3.0+21: Jellyfin Enhanced
 
