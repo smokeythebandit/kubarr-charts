@@ -8,6 +8,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 import yaml
@@ -17,7 +18,7 @@ from chart_artifacts import ROOT, chart_input
 
 CHART = "media-server/jellyfin"
 NAMES = ["File Transformation", "Plugin Pages", "Custom Tabs", "Intro Skipper",
-         "InPlayerEpisodePreview"]
+         "InPlayerEpisodePreview", "Moonbase"]
 
 
 def render(*sets):
@@ -89,6 +90,44 @@ class JellyfinPluginTests(unittest.TestCase):
         self.assertFalse(c["securityContext"]["allowPrivilegeEscalation"])
         result = subprocess.run(["sh", "-n"], input=c["command"][-1], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_moonbase_keeps_both_its_assemblies(self):
+        values = yaml.safe_load((ROOT / CHART / "values.yaml").read_text())
+        moonbase = next(p for p in values["jellyfinPlugins"]["plugins"] if p["name"] == "Moonbase")
+        self.assertEqual(moonbase["guid"], "8c5d0e91-4f2a-4b6d-9e3f-1a7c8d9e0f2b")
+        self.assertEqual(moonbase["assembly"], "Moonfin.Server.dll")
+
+    def test_shipped_meta_json_is_kept_but_never_auto_updates(self):
+        """A zip's own meta.json (Moonbase lists two assemblies) is used, with
+        Jellyfin's auto-update off so the pinned release stays the one loaded."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            archive = tmp / "plugin.zip"
+            with zipfile.ZipFile(archive, "w") as z:
+                z.writestr("Moonfin.Server.dll", "dll")
+                z.writestr("SharpCompress.dll", "dll")
+                z.writestr("meta.json", '{"name": "Moonbase", "autoUpdate": true,\n'
+                           ' "assemblies": ["Moonfin.Server.dll", "SharpCompress.dll"]}')
+            sha = subprocess.run(["sha256sum", str(archive)], capture_output=True,
+                                 text=True, check=True).stdout.split()[0]
+            values = yaml.safe_load((ROOT / CHART / "values.yaml").read_text())
+            moonbase = next(p for p in values["jellyfinPlugins"]["plugins"] if p["name"] == "Moonbase")
+            index = values["jellyfinPlugins"]["plugins"].index(moonbase)
+            script = installer(with_plugin(index, sha256=sha))["command"][-1]
+            # Install only Moonbase; wget copies the local archive.
+            script = "\n".join(l for l in script.split("\n")
+                               if not l.startswith("install '") or l.startswith("install 'Moonbase'"))
+            bin_dir = tmp / "bin"
+            bin_dir.mkdir()
+            (bin_dir / "wget").write_text(f'#!/bin/sh\nwhile [ "$1" != "-O" ]; do shift; done\ncp {archive} "$2"\n')
+            (bin_dir / "wget").chmod(0o755)
+            plugins = tmp / "plugins"
+            env = dict(os.environ, PLUGIN_DIR=str(plugins), PATH=f"{bin_dir}:{os.environ['PATH']}")
+            result = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            meta = (plugins / f"Moonbase_{moonbase['version']}" / "meta.json").read_text()
+            self.assertIn('"autoUpdate": false', meta)
+            self.assertIn("SharpCompress.dll", meta)
 
 
 if __name__ == "__main__":

@@ -2,8 +2,8 @@ apiVersion: v2
 name: jellyfin
 description: Free software media server for organizing and streaming media
 type: application
-version: 12.3.0+25
-appVersion: "12.3"
+version: 12.4.0
+appVersion: "12.4"
 # Kubarr annotations - used by the catalog service (services/catalog.rs) for app discovery.
 # display-name: human-readable name for the dashboard UI
 # icon: emoji or identifier for the app catalog and sidebar

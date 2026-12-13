@@ -12,7 +12,7 @@ jellyfin:
   image:
     repository: ghcr.io/linuxserver/jellyfin
     pullPolicy: IfNotPresent
-    tag: "12.3ubu2604-ls56"
+    tag: "12.4ubu2604-ls63"
 
   # Service configuration
   service:
@@ -307,6 +307,20 @@ jellyfinPlugins:
       url: https://github.com/Namo2/InPlayerEpisodePreview/releases/download/v2.5.0/InPlayerEpisodePreview_2.5.0.3-12.0.zip
       sha256: fa33b34ccf430f76baa6ca23412318de09b990df605c9dd7f40d98a92c421c89
       description: Shows the episode list inside the video player.
+    # Moonbase, the server plugin for the Moonfin clients
+    # (github.com/Moonfin-Client/Plugin, GPL-3.0): settings sync across
+    # Moonfin apps, the Moonfin web app at /Moonfin/Web/, themes, and a Seerr
+    # proxy. Built against Jellyfin 10.10; loads on 12.x. Its zip ships its own
+    # meta.json listing both of its assemblies, which is kept.
+    - name: Moonbase
+      enabled: true
+      guid: 8c5d0e91-4f2a-4b6d-9e3f-1a7c8d9e0f2b
+      version: "3.1.1.0"
+      targetAbi: "10.10.0.0"
+      assembly: Moonfin.Server.dll
+      url: https://github.com/Moonfin-Client/Plugin/releases/download/3.1.1/Moonfin.Server-3.1.1.0.zip
+      sha256: b1bef7a0bf806c13ae16e1d5777ccdccdb991f4eedbefbbb08612d8cd65df5b2
+      description: Settings sync, web app, themes and Seerr for Moonfin clients.
 
 # Kubarr accounts, and server setup in place of the startup wizard. An init
 # container copies it into Jellyfin's plugin folder on every start.

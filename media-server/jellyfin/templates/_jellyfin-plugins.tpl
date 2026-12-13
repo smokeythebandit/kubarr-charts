@@ -56,6 +56,11 @@
           fi
           rm -rf "$dir" && mv "$work/files" "$dir"
           rm -rf "$work"
+          # A zip may ship its own meta.json (Moonbase lists two assemblies);
+          # keep it, but never let Jellyfin auto-update past the pinned release.
+          if [ -f "$dir/meta.json" ]; then
+            sed -i 's/"autoUpdate":[[:space:]]*true/"autoUpdate": false/' "$dir/meta.json"
+          fi
         fi
         # Keep Jellyfin's own status edits (it rewrites meta.json) unless the version changed.
         if [ ! -f "$dir/meta.json" ]; then
