@@ -240,10 +240,10 @@ kubarrIdentity:
 # settings page are kept. Updating means changing version and sha256 together.
 jellyfinEnhanced:
   enabled: true
-  version: "12.15.0.0"
+  version: "12.19.0.0"
   # Jellyfin ABI the release zip targets; picks the zip and goes in meta.json.
   targetAbi: "12.0.0.0"
-  sha256: 19c8b691557be4b342562069e610756e294bd4648eefe1f25504c3014d90e2fb
+  sha256: 57fb5f9a38615fb0d37f476bf435b3b452d34b0dd0b49f78d340d94ba1b9ef7c
   # Override for a mirror; defaults to the GitHub release asset.
   url: ""
 
@@ -291,11 +291,11 @@ jellyfinPlugins:
     - name: Intro Skipper
       enabled: true
       guid: c83d86bb-a1e0-4c35-a113-e2101cf4ee6b
-      version: "12.0.6.0"
-      targetAbi: "12.2.0.0"
+      version: "12.0.8.0"
+      targetAbi: "12.4.0.0"
       assembly: IntroSkipper.dll
-      url: https://github.com/intro-skipper/intro-skipper/releases/download/12.0/v12.0.6.0/intro-skipper-v12.0.6.0.zip
-      sha256: 28cb2b92ed51f0e6029c46295cd201be02fd50cba98d18f14defe6d52aa36352
+      url: https://github.com/intro-skipper/intro-skipper/releases/download/12.0/v12.0.8.0/intro-skipper-v12.0.8.0.zip
+      sha256: a898f2e451a5421e02d09efb9c11d7fe3226ea122605260a3c57811ce01963ff
       description: Detects intro and credit segments.
     # Episode list inside the player, for the Open Episode Preview shortcut.
     - name: InPlayerEpisodePreview
