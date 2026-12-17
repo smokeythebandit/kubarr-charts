@@ -2,8 +2,8 @@ apiVersion: v2
 name: immich
 description: Self-hosted photo and video backup with machine learning
 type: application
-version: 3.4.2+21
-appVersion: "3.4.2"
+version: 3.4.3
+appVersion: "3.4.3"
 annotations:
   kubarr.io/display-name: "Immich"
   kubarr.io/icon: "📸"
