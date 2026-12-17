@@ -2,8 +2,8 @@ apiVersion: v2
 name: jackett
 description: API support for torrent trackers for Sonarr and Radarr
 type: application
-version: 0.25.176
-appVersion: "0.25.176"
+version: 0.25.188
+appVersion: "0.25.188"
 keywords:
   - jackett
   - indexer
