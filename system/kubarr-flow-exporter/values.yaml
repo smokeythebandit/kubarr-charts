@@ -12,7 +12,7 @@ image:
 dumper:
   image:
     repository: quay.io/cilium/cilium
-    tag: "v1.20.5"
+    tag: "v1.20.6"
     pullPolicy: IfNotPresent
   intervalSeconds: 15
 
