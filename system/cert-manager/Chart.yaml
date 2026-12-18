@@ -13,5 +13,5 @@ annotations:
   kubarr.io/browseable: "false"
 dependencies:
   - name: cert-manager
-    version: v1.21.3
+    version: v1.22.0
     repository: https://charts.jetstack.io
