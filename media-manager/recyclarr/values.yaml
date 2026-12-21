@@ -12,7 +12,7 @@ recyclarr:
   image:
     repository: ghcr.io/recyclarr/recyclarr
     pullPolicy: IfNotPresent
-    tag: "9.1.0"
+    tag: "9.2.0"
 
   # Recyclarr 9 is a long-running server, not a one-shot CLI. The pod runs
   # the server; it syncs on the schedule below and on demand:
