@@ -2,8 +2,8 @@ apiVersion: v2
 name: headlamp
 description: Headlamp Kubernetes web UI, signed in with your Kubarr account
 type: application
-version: 0.46.0+13
-appVersion: "0.46.0"
+version: 0.47.0
+appVersion: "0.47.0"
 annotations:
   kubarr.io/display-name: "Headlamp"
   kubarr.io/icon: "🔦"
