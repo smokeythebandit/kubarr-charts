@@ -2,8 +2,8 @@ apiVersion: v2
 name: dispatcharr
 description: IPTV stream and EPG manager that serves your provider's channels to Jellyfin as an HDHomeRun tuner
 type: application
-version: 0.35.0
-appVersion: "0.35.0"
+version: 0.35.1
+appVersion: "0.35.1"
 home: https://github.com/Dispatcharr/Dispatcharr
 sources:
   - https://github.com/Dispatcharr/Dispatcharr
