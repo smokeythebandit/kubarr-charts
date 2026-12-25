@@ -14,7 +14,7 @@ jackett:
   image:
     repository: ghcr.io/linuxserver/jackett
     pullPolicy: IfNotPresent
-    tag: "0.25.257"
+    tag: "0.25.273"
 
   # Service configuration
   service:
