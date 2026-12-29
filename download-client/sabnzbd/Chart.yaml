@@ -2,7 +2,7 @@ apiVersion: v2
 name: sabnzbd
 description: Free and open-source Usenet binary newsreader with web interface
 type: application
-version: 5.2.0
+version: 5.2.0+1
 appVersion: "5.2.0"
 keywords:
   - sabnzbd
