@@ -14,7 +14,7 @@ calibre-web-automated:
   image:
     repository: ghcr.io/crocodilestick/calibre-web-automated
     pullPolicy: IfNotPresent
-    tag: "v4.0.8"
+    tag: "v5.0.0"
 
   # Service configuration
   service:
