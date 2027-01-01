@@ -2,8 +2,8 @@ apiVersion: v2
 name: calibre-web-automated
 description: Ebook library server with automatic ingest, conversion and metadata
 type: application
-version: 4.0.8+6
-appVersion: "4.0.8"
+version: 5.0.0
+appVersion: "5.0.0"
 # Kubarr annotations - used by the catalog service (services/catalog.rs) for app discovery.
 # display-name: human-readable name for the dashboard UI
 # icon: emoji or identifier for the app catalog and sidebar
